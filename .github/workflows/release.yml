@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (leave empty to auto-generate 7.3.<run_number>)"
+        required: false
+        default: ""
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Windows x64 Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } elseif (-not [string]::IsNullOrWhiteSpace("${{ inputs.tag }}")) {
+            $tag = "${{ inputs.tag }}".Trim()
+          } else {
+            $tag = "7.3.${{ github.run_number }}"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved release tag: $tag"
+
+      - name: Build, verify, and package AstaLauncher
+        id: pkg
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci-verify-and-package.ps1 `
+            -OutDir .\release-out `
+            -Version "${{ steps.meta.outputs.tag }}"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AstaLauncher-win-x64-${{ steps.meta.outputs.tag }}
+          path: |
+            release-out/AstaLauncher-win-x64.zip
+            release-out/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: AstaLauncher ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            Automated Windows x64 build for **AstaLauncher**.
+
+            ### Package Contents (`AstaLauncher-win-x64.zip`)
+            - `AstaLauncher.exe` (`.NET Framework 4.8` x64, with embedded CN & OS 7.3.0 `Astrolabe.dll` patches and 64-bit `libzstd.dll`)
+            - `assets/background.mp4` (2K seamless loop background)
+            - `patches/使用说明.txt`, `LICENSE`, `README.md`, `README_zh-CN.md`
+
+            ### Checksums (SHA-256)
+            | File | Size | SHA-256 |
+            | --- | ---: | --- |
+            | `AstaLauncher-win-x64.zip` | ${{ steps.pkg.outputs.zip_size_mb }} MB | `${{ steps.pkg.outputs.zip_sha256 }}` |
+            | `AstaLauncher.exe` | ${{ steps.pkg.outputs.exe_size_mb }} MB | `${{ steps.pkg.outputs.exe_sha256 }}` |
+
+            Commit: ${{ github.sha }}
+          files: |
+            release-out/AstaLauncher-win-x64.zip
+            release-out/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

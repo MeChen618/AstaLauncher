@@ -1,5 +1,8 @@
 # AstaLauncher
 
+[![Build](https://github.com/MeChen618/AstaLauncher/actions/workflows/build.yml/badge.svg)](https://github.com/MeChen618/AstaLauncher/actions/workflows/build.yml)
+[![Release](https://github.com/MeChen618/AstaLauncher/actions/workflows/release.yml/badge.svg)](https://github.com/MeChen618/AstaLauncher/actions/workflows/release.yml)
+
 [English](README.md) · 简体中文
 
 专为 **[AstaPS](https://github.com/MeChen618/AstaPS)**（原神 **7.3.0** 研究与保存用本地服务端）打造的 Windows 原生 GPU 硬件加速单窗口桌面启动器。基于 WPF 开发，使用 Windows 自带 `.NET Framework 4.8` 编译，单文件免额外运行库，内置中英双语界面。
@@ -50,8 +53,8 @@
   ```
   编译完成后会在 `dist\AstaLauncher.exe` 生成可执行程序，并自动复制 `dist\assets\background.mp4`。
 
-- **方式二：下载预编译构建包**
-  在仓库的 **GitHub Actions** 构建产物（或 Releases）中下载 `AstaLauncher-win-x64`，解压到任意无特殊权限限制的目录，双击 `AstaLauncher.exe` 即可运行。
+- **方式二：下载预编译发行版（推荐普通用户）**
+  前往 **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)**（或 **GitHub Actions** 构建产物）下载 `AstaLauncher-win-x64.zip`，解压到任意无特殊权限限制的目录，双击 `AstaLauncher.exe` 即可运行。
 
 ---
 

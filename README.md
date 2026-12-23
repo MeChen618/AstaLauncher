@@ -1,5 +1,8 @@
 # AstaLauncher
 
+[![Build](https://github.com/MeChen618/AstaLauncher/actions/workflows/build.yml/badge.svg)](https://github.com/MeChen618/AstaLauncher/actions/workflows/build.yml)
+[![Release](https://github.com/MeChen618/AstaLauncher/actions/workflows/release.yml/badge.svg)](https://github.com/MeChen618/AstaLauncher/actions/workflows/release.yml)
+
 English · [简体中文](README_zh-CN.md)
 
 A native Windows GPU-accelerated, single-window desktop launcher for **[AstaPS](https://github.com/MeChen618/AstaPS)** (Genshin Impact **7.3.0** research & preservation server), built with WPF and zero external runtime dependencies (compiles with Windows' built-in `.NET Framework 4.8`).
@@ -50,8 +53,8 @@ A native Windows GPU-accelerated, single-window desktop launcher for **[AstaPS](
   ```
   The compiled launcher will be generated at `dist\AstaLauncher.exe` with `assets\background.mp4` automatically copied alongside it.
 
-- **Option B — Pre-built Artifact**:
-  Download `AstaLauncher-win-x64` from the repository's **GitHub Actions** artifacts (or Releases), extract to any folder without restricted permissions, and double-click `AstaLauncher.exe`.
+- **Option B — Pre-built Release (Recommended for most users)**:
+  Download `AstaLauncher-win-x64.zip` from **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)** (or CI artifacts under **GitHub Actions**), extract to any folder without restricted permissions, and double-click `AstaLauncher.exe`.
 
 ---
 
