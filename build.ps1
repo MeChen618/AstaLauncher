@@ -111,6 +111,7 @@ $manifest = Join-Path $assetsDir 'app.manifest'
 $astrolabeDll = Join-Path $assetsDir 'Astrolabe.dll'
 $astrolabeOsDll = Join-Path $assetsDir 'Astrolabe_OS.dll'
 $zstdDll = Join-Path $assetsDir 'libzstd.dll'
+$bgVideo = Join-Path $assetsDir 'background.mp4'
 
 $sources = Get-ChildItem -Path (Join-Path $root 'src') -Filter '*.cs' -Recurse | ForEach-Object { $_.FullName }
 
@@ -148,6 +149,10 @@ if (Test-Path $zstdDll) {
     $argsList += "/resource:$zstdDll,AstaLauncher.Embedded.libzstd.dll"
     Write-Host "Embedding Zstd native codec: $zstdDll -> AstaLauncher.Embedded.libzstd.dll"
 }
+if (Test-Path $bgVideo) {
+    $argsList += "/resource:$bgVideo,AstaLauncher.Embedded.background.mp4"
+    Write-Host "Embedding 2K background video: $bgVideo -> AstaLauncher.Embedded.background.mp4"
+}
 $argsList += $sources
 
 Write-Host "Compiling AstaLauncher.exe ($($sources.Count) source files)..."
@@ -157,7 +162,6 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 3. Copy bundled background video & helper notes into dist/
-$bgVideo = Join-Path $assetsDir 'background.mp4'
 if (Test-Path $bgVideo) {
     $dstVideo = Join-Path $distAssetsDir 'background.mp4'
     $needCopy = $true

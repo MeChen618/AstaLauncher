@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -427,8 +428,8 @@ namespace AstaPSLauncher.UI
 
             if (!existed || string.IsNullOrWhiteSpace(_config.BackgroundMediaPath) || !File.Exists(_config.BackgroundMediaPath))
             {
-                string bundledVideo = Path.Combine(_appBaseDir, "assets", "background.mp4");
-                if (File.Exists(bundledVideo))
+                string bundledVideo = EnsureBundledBackgroundVideoExtracted();
+                if (!string.IsNullOrEmpty(bundledVideo) && File.Exists(bundledVideo))
                 {
                     _config.BackgroundMediaPath = bundledVideo;
                     _config.BackgroundFitMode = "Fill";
@@ -440,6 +441,90 @@ namespace AstaPSLauncher.UI
             if (!existed)
             {
                 SaveConfig();
+            }
+        }
+
+        private string EnsureBundledBackgroundVideoExtracted()
+        {
+            string localPath = Path.Combine(_appBaseDir, "assets", "background.mp4");
+            try
+            {
+                if (File.Exists(localPath) && new FileInfo(localPath).Length > 0)
+                {
+                    return localPath;
+                }
+            }
+            catch { }
+
+            string fallbackPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AstaLauncher",
+                "assets",
+                "background.mp4"
+            );
+
+            try
+            {
+                using (Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AstaLauncher.Embedded.background.mp4"))
+                {
+                    if (resStream == null)
+                    {
+                        if (File.Exists(fallbackPath) && new FileInfo(fallbackPath).Length > 0)
+                        {
+                            return fallbackPath;
+                        }
+                        return string.Empty;
+                    }
+
+                    if (TryExtractResourceStream(resStream, localPath))
+                    {
+                        return localPath;
+                    }
+                }
+
+                if (File.Exists(fallbackPath) && new FileInfo(fallbackPath).Length > 0)
+                {
+                    return fallbackPath;
+                }
+
+                using (Stream resStream2 = Assembly.GetExecutingAssembly().GetManifestResourceStream("AstaLauncher.Embedded.background.mp4"))
+                {
+                    if (resStream2 != null && TryExtractResourceStream(resStream2, fallbackPath))
+                    {
+                        return fallbackPath;
+                    }
+                }
+            }
+            catch { }
+
+            return string.Empty;
+        }
+
+        private static bool TryExtractResourceStream(Stream source, string targetPath)
+        {
+            string tmpPath = targetPath + ".tmp";
+            try
+            {
+                string dir = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    source.CopyTo(fs);
+                }
+                if (File.Exists(targetPath))
+                {
+                    File.Delete(targetPath);
+                }
+                File.Move(tmpPath, targetPath);
+                return File.Exists(targetPath) && new FileInfo(targetPath).Length > 0;
+            }
+            catch
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                return false;
             }
         }
 

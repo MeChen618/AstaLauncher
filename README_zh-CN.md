@@ -53,8 +53,8 @@
   ```
   编译完成后会在 `dist\AstaLauncher.exe` 生成可执行程序，并自动复制 `dist\assets\background.mp4`。
 
-- **方式二：下载预编译发行版（推荐普通用户）**
-  前往 **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)**（或 **GitHub Actions** 构建产物）下载 `AstaLauncher-win-x64.zip`，解压到任意无特殊权限限制的目录，双击 `AstaLauncher.exe` 即可运行。
+- **方式二：直接下载单文件 `AstaLauncher.exe`（推荐普通用户）**
+  前往 **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)** 直接下载 `AstaLauncher.exe`，放入任意无特殊权限限制的目录双击即可运行（国服/国际服 7.3.0 补丁、`libzstd.dll` 与 2K 背景视频均已内嵌于单文件内，免解压）。
 
 ---
 

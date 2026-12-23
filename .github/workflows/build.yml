@@ -29,18 +29,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build, verify, and package AstaLauncher
+      - name: Build and verify standalone AstaLauncher.exe
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci-verify-and-package.ps1 `
             -OutDir .\artifact `
             -Version "ci-${{ github.run_number }}"
 
-      - name: Upload AstaLauncher artifact
+      - name: Upload AstaLauncher.exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: AstaLauncher-win-x64
           path: |
-            artifact/AstaLauncher-win-x64.zip
+            artifact/AstaLauncher.exe
             artifact/SHA256SUMS.txt
           retention-days: 14

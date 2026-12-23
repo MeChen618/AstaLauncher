@@ -53,8 +53,8 @@ A native Windows GPU-accelerated, single-window desktop launcher for **[AstaPS](
   ```
   The compiled launcher will be generated at `dist\AstaLauncher.exe` with `assets\background.mp4` automatically copied alongside it.
 
-- **Option B — Pre-built Release (Recommended for most users)**:
-  Download `AstaLauncher-win-x64.zip` from **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)** (or CI artifacts under **GitHub Actions**), extract to any folder without restricted permissions, and double-click `AstaLauncher.exe`.
+- **Option B — Pre-built Single-File Executable (Recommended for most users)**:
+  Download `AstaLauncher.exe` directly from **[GitHub Releases](https://github.com/MeChen618/AstaLauncher/releases/latest)**, place it in any folder without restricted permissions, and double-click to run (CN/OS 7.3.0 patches, `libzstd.dll`, and the 2K background video are all embedded inside the `.exe`).
 
 ---
 
