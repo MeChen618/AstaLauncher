@@ -1,0 +1,23 @@
+# Build & release outputs
+dist/
+release/
+*.exe
+*.exe.old
+*.old
+*.log
+
+# Runtime user state
+launcher_config.json
+backups/
+downloads/
+runtime/
+server/
+patches/
+
+# IDE & OS artifacts
+.vs/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini

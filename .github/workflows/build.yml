@@ -1,0 +1,41 @@
+name: Build AstaLauncher
+
+on:
+  push:
+    branches: ["main", "**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile AstaLauncher.exe
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          Get-Item .\dist\AstaLauncher.exe | Format-List Name, Length, LastWriteTime
+
+      - name: Package Launcher Archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .\artifact\AstaLauncher | Out-Null
+          Copy-Item .\dist\AstaLauncher.exe .\artifact\AstaLauncher\AstaLauncher.exe
+          New-Item -ItemType Directory -Force -Path .\artifact\AstaLauncher\assets | Out-Null
+          Copy-Item .\assets\background.mp4 .\artifact\AstaLauncher\assets\background.mp4
+          Copy-Item .\LICENSE .\artifact\AstaLauncher\LICENSE
+          Copy-Item .\README.md .\artifact\AstaLauncher\README.md
+          Copy-Item .\README_zh-CN.md .\artifact\AstaLauncher\README_zh-CN.md
+
+      - name: Upload AstaLauncher Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AstaLauncher-win-x64
+          path: .\artifact\AstaLauncher
+          retention-days: 14
