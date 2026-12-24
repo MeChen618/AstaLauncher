@@ -394,15 +394,7 @@ namespace AstaPSLauncher.UI
                 _config.JavaPath = bundledJava;
             }
 
-            string bundledMongo = Path.Combine(_appBaseDir, "runtime", "mongodb", "bin", "mongod.exe");
-            if (File.Exists(bundledMongo) && (string.IsNullOrWhiteSpace(_config.MongoExePath) || !File.Exists(_config.MongoExePath)))
-            {
-                string mongoDataDir = Path.Combine(_appBaseDir, "runtime", "mongodb", "data");
-                Directory.CreateDirectory(mongoDataDir);
-                _config.EnableMongoAutoStart = true;
-                _config.MongoExePath = bundledMongo;
-                _config.MongoArgs = string.Format("--dbpath \"{0}\" --bind_ip 127.0.0.1 --port 27017", mongoDataDir);
-            }
+            bool mongoAutoWired = ServerEnvDeployService.TryAutoWireMongo(_config, _appBaseDir);
 
             string bundledJar = string.Empty;
             if (Directory.Exists(defaultServerDir))
@@ -438,7 +430,7 @@ namespace AstaPSLauncher.UI
                 }
             }
 
-            if (!existed)
+            if (!existed || mongoAutoWired)
             {
                 SaveConfig();
             }
@@ -2414,19 +2406,26 @@ namespace AstaPSLauncher.UI
 
             if (!_serverManager.IsRunning)
             {
-                string err;
-                if (!_serverManager.StartServer(_config, out err))
+                _isBusy = true;
+                RefreshLauncherStateUi();
+                _progressTitle.Text = L10n.T("正在启动数据库与服务端...", "Starting MongoDB & Server...");
+                _progressSub.Text = L10n.T("检查 MongoDB 27017 端口与 AstaPS 进程", "Checking MongoDB port 27017 & AstaPS");
+                _progressRing.SetProgress(15);
+
+                Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                if (!startRes.Item1)
                 {
-                    MessageBox.Show(this, err, L10n.T("无法启动 AstaPS 服务端", "Cannot Start AstaPS Server"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    _isBusy = false;
+                    RefreshLauncherStateUi();
+                    MessageBox.Show(this, startRes.Item2, L10n.T("无法启动 AstaPS 服务端", "Cannot Start AstaPS Server"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     OpenServerDeployCenter();
                     return;
                 }
+                SaveConfig();
 
                 int waitSec = Math.Max(0, _config.ServerWaitSecondsBeforeGame);
                 if (waitSec > 0)
                 {
-                    _isBusy = true;
-                    RefreshLauncherStateUi();
                     _progressTitle.Text = L10n.T("等待服务端就绪", "Waiting for Server");
                     for (int i = 0; i < waitSec * 4; i++)
                     {
@@ -2435,8 +2434,9 @@ namespace AstaPSLauncher.UI
                         _progressSub.Text = L10n.Tf("预计 {0:0.0} 秒后启动游戏", "Launching game in {0:0.0}s", (waitSec * 4 - i) * 0.25);
                         await Task.Delay(250);
                     }
-                    _isBusy = false;
                 }
+                _isBusy = false;
+                RefreshLauncherStateUi();
             }
 
             LaunchGameFlowAsync(_config.EnablePatchOnLaunch);
@@ -2703,15 +2703,18 @@ namespace AstaPSLauncher.UI
             }
             else
             {
-                string err;
-                if (!_serverManager.StartServer(_config, out err))
+                _popBtnToggleServer.IsEnabled = false;
+                Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                _popBtnToggleServer.IsEnabled = true;
+                if (!startRes.Item1)
                 {
                     SetHoverPopoverVisible(false);
-                    MessageBox.Show(this, err, L10n.T("请先部署或配置 AstaPS 服务端", "Deploy or Configure AstaPS Server First"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, startRes.Item2, L10n.T("请先部署或配置 AstaPS 服务端", "Deploy or Configure AstaPS Server First"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     OpenServerDeployCenter();
                 }
                 else
                 {
+                    SaveConfig();
                     RefreshLauncherStateUi();
                 }
             }

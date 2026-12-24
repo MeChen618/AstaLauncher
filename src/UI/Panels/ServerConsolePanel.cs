@@ -323,10 +323,12 @@ namespace AstaPSLauncher.UI.Panels
             }
             else
             {
-                string err;
-                if (!_serverManager.StartServer(_config, out err))
+                _btnToggle.IsEnabled = false;
+                Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                _btnToggle.IsEnabled = true;
+                if (!startRes.Item1)
                 {
-                    if (_notify != null) _notify(err, UiTheme.WarningAmber);
+                    if (_notify != null) _notify(startRes.Item2, UiTheme.WarningAmber);
                 }
                 UpdateUiState();
             }
