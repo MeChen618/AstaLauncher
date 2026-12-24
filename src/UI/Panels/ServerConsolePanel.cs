@@ -325,6 +325,7 @@ namespace AstaPSLauncher.UI.Panels
             {
                 _btnToggle.IsEnabled = false;
                 Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                if (_serverManager.IsShuttingDown) return;
                 _btnToggle.IsEnabled = true;
                 if (!startRes.Item1)
                 {

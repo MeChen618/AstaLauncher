@@ -357,8 +357,11 @@ namespace AstaPSLauncher.Services
         {
             EnvComponentStatus st = new EnvComponentStatus { Title = "MongoDB" };
             string resolved = ResolveMongoExecutable(config, appBaseDir);
-            int mongoPort = ServerManager.ParseMongoPortFromArgs(config != null ? config.MongoArgs : null);
-            bool portOpen = IsTcpPortOpen("127.0.0.1", mongoPort, 150);
+            string mongoHost;
+            int mongoPort;
+            ServerManager.ResolveMongoEndpoint(config != null ? config.MongoArgs : null, resolved, appBaseDir, out mongoHost, out mongoPort);
+            string mongoEndpoint = ServerManager.FormatHostPort(mongoHost, mongoPort);
+            bool portOpen = ServerManager.IsTcpPortOpen(mongoHost, mongoPort, 150);
 
             if (!string.IsNullOrEmpty(resolved))
             {
@@ -380,7 +383,7 @@ namespace AstaPSLauncher.Services
             else if (portOpen)
             {
                 st.Ready = true;
-                st.Detail = L10n.Tf("已就绪 · 外部 MongoDB 正在监听 127.0.0.1:{0}", "Ready · External MongoDB listening on 127.0.0.1:{0}", mongoPort);
+                st.Detail = L10n.Tf("已就绪 · 外部 MongoDB 正在监听 {0}", "Ready · External MongoDB listening on {0}", mongoEndpoint);
             }
             else
             {
@@ -480,24 +483,6 @@ namespace AstaPSLauncher.Services
                 st.Detail = L10n.T("未初始化 · 点击「一键配置环境」自动生成开箱即用配置", "Not initialized · Click Auto-Configure to generate ready-to-run config");
             }
             return st;
-        }
-
-        private static bool IsTcpPortOpen(string host, int port, int timeoutMs)
-        {
-            try
-            {
-                using (TcpClient tcp = new TcpClient())
-                {
-                    IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) return false;
-                    tcp.EndConnect(ar);
-                    return true;
-                }
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         // ======================== 2. Live API Queries ========================

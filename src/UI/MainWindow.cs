@@ -128,6 +128,7 @@ namespace AstaPSLauncher.UI
         private bool _isBusy;
         private bool _isDownloading;
         private bool _isGameRunning;
+        private bool _isClosing;
         private string _mountedAsciiDrive;
         private CancellationTokenSource _downloadCts;
         private CancellationTokenSource _gameWatchCts;
@@ -694,7 +695,25 @@ namespace AstaPSLauncher.UI
                 }
             }
 
-            if (_serverManager.IsRunning)
+            if (_serverManager.IsStarting)
+            {
+                MessageBoxResult sr = MessageBox.Show(
+                    this,
+                    L10n.T(
+                        "AstaPS 服务端或 MongoDB 正在启动中，现在退出将取消启动并停止已拉起的托管进程。\n\n是否确认取消启动并退出？",
+                        "AstaPS Server or MongoDB is currently starting. Exiting now will cancel startup and stop any managed processes already launched.\n\nCancel startup and exit?"),
+                    L10n.T("取消启动确认", "Cancel Startup Confirmation"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (sr != MessageBoxResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                _isClosing = true;
+                try { _serverManager.CancelStartupAndStopAsync(true).Wait(6500); } catch { }
+            }
+            else if (_serverManager.IsRunning)
             {
                 MessageBoxResult sr = MessageBox.Show(
                     this,
@@ -702,10 +721,25 @@ namespace AstaPSLauncher.UI
                     L10n.T("关闭服务端确认", "Stop Server Confirmation"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
+                _isClosing = true;
                 if (sr == MessageBoxResult.Yes)
                 {
-                    try { _serverManager.StopServerAsync(true).Wait(4000); } catch { }
+                    try { _serverManager.CancelStartupAndStopAsync(true).Wait(6500); } catch { }
                 }
+                else
+                {
+                    _serverManager.MarkClosing();
+                }
+            }
+            else if (_serverManager.HasManagedMongoProcess)
+            {
+                _isClosing = true;
+                try { _serverManager.CancelStartupAndStopAsync(true).Wait(3000); } catch { }
+            }
+            else
+            {
+                _isClosing = true;
+                _serverManager.MarkClosing();
             }
 
             if (!string.IsNullOrEmpty(_mountedAsciiDrive))
@@ -2402,17 +2436,26 @@ namespace AstaPSLauncher.UI
 
         private async void LaunchServerAndGameAsync()
         {
-            if (_isBusy || _isGameRunning) return;
+            if (_isClosing || _isBusy || _isGameRunning) return;
 
             if (!_serverManager.IsRunning)
             {
                 _isBusy = true;
                 RefreshLauncherStateUi();
+                string mongoHost;
+                int mongoPort;
+                ServerManager.ResolveMongoEndpoint(_config.MongoArgs, _config.MongoExePath, _appBaseDir, out mongoHost, out mongoPort);
+                string mongoEndpoint = ServerManager.FormatHostPort(mongoHost, mongoPort);
                 _progressTitle.Text = L10n.T("正在启动数据库与服务端...", "Starting MongoDB & Server...");
-                _progressSub.Text = L10n.T("检查 MongoDB 27017 端口与 AstaPS 进程", "Checking MongoDB port 27017 & AstaPS");
+                _progressSub.Text = L10n.Tf("检查 MongoDB ({0}) 与 AstaPS 进程", "Checking MongoDB ({0}) & AstaPS", mongoEndpoint);
                 _progressRing.SetProgress(15);
 
                 Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                if (_isClosing || _serverManager.IsShuttingDown)
+                {
+                    _isBusy = false;
+                    return;
+                }
                 if (!startRes.Item1)
                 {
                     _isBusy = false;
@@ -2429,6 +2472,11 @@ namespace AstaPSLauncher.UI
                     _progressTitle.Text = L10n.T("等待服务端就绪", "Waiting for Server");
                     for (int i = 0; i < waitSec * 4; i++)
                     {
+                        if (_isClosing || _serverManager.IsShuttingDown)
+                        {
+                            _isBusy = false;
+                            return;
+                        }
                         int pct = (int)((i + 1) * 100.0 / (waitSec * 4));
                         _progressRing.SetProgress(pct);
                         _progressSub.Text = L10n.Tf("预计 {0:0.0} 秒后启动游戏", "Launching game in {0:0.0}s", (waitSec * 4 - i) * 0.25);
@@ -2436,9 +2484,11 @@ namespace AstaPSLauncher.UI
                     }
                 }
                 _isBusy = false;
+                if (_isClosing || _serverManager.IsShuttingDown) return;
                 RefreshLauncherStateUi();
             }
 
+            if (_isClosing || _serverManager.IsShuttingDown) return;
             LaunchGameFlowAsync(_config.EnablePatchOnLaunch);
         }
 
@@ -2694,10 +2744,12 @@ namespace AstaPSLauncher.UI
 
         private async void ToggleServerFromPopover()
         {
+            if (_isClosing || _serverManager.IsShuttingDown) return;
             if (_serverManager.IsRunning)
             {
                 _popBtnToggleServer.IsEnabled = false;
                 await _serverManager.StopServerAsync(false);
+                if (_isClosing || _serverManager.IsShuttingDown) return;
                 _popBtnToggleServer.IsEnabled = true;
                 RefreshLauncherStateUi();
             }
@@ -2705,6 +2757,7 @@ namespace AstaPSLauncher.UI
             {
                 _popBtnToggleServer.IsEnabled = false;
                 Tuple<bool, string> startRes = await _serverManager.StartServerAsync(_config);
+                if (_isClosing || _serverManager.IsShuttingDown) return;
                 _popBtnToggleServer.IsEnabled = true;
                 if (!startRes.Item1)
                 {
