@@ -247,56 +247,143 @@ namespace AstaPSLauncher.Services
             return 0;
         }
 
+        public static string ResolveMongoExecutable(LauncherConfig config, string appBaseDir)
+        {
+            if (config != null && !string.IsNullOrWhiteSpace(config.MongoExePath) && File.Exists(config.MongoExePath))
+                return config.MongoExePath;
+
+            if (!string.IsNullOrWhiteSpace(appBaseDir))
+            {
+                string portableMongo = Path.Combine(appBaseDir, "runtime", "mongodb", "bin", "mongod.exe");
+                if (File.Exists(portableMongo))
+                    return portableMongo;
+            }
+
+            // Probe common Windows MongoDB installation paths (newest version first)
+            string[] roots = new string[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MongoDB", "Server"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "MongoDB", "Server")
+            };
+            foreach (string mongoRoot in roots)
+            {
+                if (string.IsNullOrWhiteSpace(mongoRoot) || !Directory.Exists(mongoRoot))
+                    continue;
+                try
+                {
+                    string[] vers = Directory.GetDirectories(mongoRoot);
+                    Array.Sort(vers, CompareMongoVersionDirsDesc);
+                    foreach (string verDir in vers)
+                    {
+                        string candidate = Path.Combine(verDir, "bin", "mongod.exe");
+                        if (File.Exists(candidate))
+                            return candidate;
+                    }
+                }
+                catch { }
+            }
+
+            // Fallback: check PATH for mongod.exe
+            try
+            {
+                string pathEnv = Environment.GetEnvironmentVariable("PATH");
+                if (!string.IsNullOrWhiteSpace(pathEnv))
+                {
+                    foreach (string rawDir in pathEnv.Split(Path.PathSeparator))
+                    {
+                        string dir = (rawDir ?? string.Empty).Trim().Trim('"');
+                        if (string.IsNullOrEmpty(dir)) continue;
+                        string candidate = Path.Combine(dir, "mongod.exe");
+                        if (File.Exists(candidate))
+                            return candidate;
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static int CompareMongoVersionDirsDesc(string a, string b)
+        {
+            string na = Path.GetFileName(a) ?? string.Empty;
+            string nb = Path.GetFileName(b) ?? string.Empty;
+            Version va;
+            Version vb;
+            bool okA = Version.TryParse(na, out va);
+            bool okB = Version.TryParse(nb, out vb);
+            if (okA && okB) return vb.CompareTo(va);
+            if (okA) return -1;
+            if (okB) return 1;
+            return string.Compare(nb, na, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string BuildDefaultMongoArgs(string appBaseDir)
+        {
+            string baseDir = string.IsNullOrWhiteSpace(appBaseDir) ? AppDomain.CurrentDomain.BaseDirectory : appBaseDir;
+            string mongoDataDir = Path.Combine(baseDir, "runtime", "mongodb", "data").TrimEnd('\\', '/');
+            try { Directory.CreateDirectory(mongoDataDir); } catch { }
+            return string.Format("--dbpath \"{0}\" --bind_ip 127.0.0.1 --port 27017", mongoDataDir);
+        }
+
+        public static bool TryAutoWireMongo(LauncherConfig config, string appBaseDir)
+        {
+            if (config == null) return false;
+            bool changed = false;
+
+            bool hasValidConfiguredExe = !string.IsNullOrWhiteSpace(config.MongoExePath) && File.Exists(config.MongoExePath);
+            if (!hasValidConfiguredExe)
+            {
+                string resolved = ResolveMongoExecutable(config, appBaseDir);
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    config.MongoExePath = resolved;
+                    config.EnableMongoAutoStart = true;
+                    if (string.IsNullOrWhiteSpace(config.MongoArgs))
+                        config.MongoArgs = BuildDefaultMongoArgs(appBaseDir);
+                    changed = true;
+                }
+            }
+            else if (config.EnableMongoAutoStart && string.IsNullOrWhiteSpace(config.MongoArgs))
+            {
+                config.MongoArgs = BuildDefaultMongoArgs(appBaseDir);
+                changed = true;
+            }
+
+            return changed;
+        }
+
         private static EnvComponentStatus InspectMongo(LauncherConfig config, string appBaseDir)
         {
             EnvComponentStatus st = new EnvComponentStatus { Title = "MongoDB" };
-            string portableMongo = Path.Combine(appBaseDir, "runtime", "mongodb", "bin", "mongod.exe");
-            string resolved = null;
+            string resolved = ResolveMongoExecutable(config, appBaseDir);
+            string mongoHost;
+            int mongoPort;
+            ServerManager.ResolveMongoEndpoint(config != null ? config.MongoArgs : null, resolved, appBaseDir, out mongoHost, out mongoPort);
+            string mongoEndpoint = ServerManager.FormatHostPort(mongoHost, mongoPort);
+            bool portOpen = ServerManager.IsTcpPortOpen(mongoHost, mongoPort, 150);
 
-            if (config != null && !string.IsNullOrWhiteSpace(config.MongoExePath) && File.Exists(config.MongoExePath))
-                resolved = config.MongoExePath;
-            else if (File.Exists(portableMongo))
-                resolved = portableMongo;
-            else
-            {
-                // Probe common Windows MongoDB installation paths
-                string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                string mongoRoot = Path.Combine(progFiles, "MongoDB", "Server");
-                if (Directory.Exists(mongoRoot))
-                {
-                    try
-                    {
-                        string[] vers = Directory.GetDirectories(mongoRoot);
-                        Array.Sort(vers);
-                        for (int i = vers.Length - 1; i >= 0; i--)
-                        {
-                            string candidate = Path.Combine(vers[i], "bin", "mongod.exe");
-                            if (File.Exists(candidate))
-                            {
-                                resolved = candidate;
-                                break;
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-
-            bool portOpen = IsTcpPortOpen("127.0.0.1", 27017, 150);
             if (!string.IsNullOrEmpty(resolved))
             {
                 st.Ready = true;
                 st.ResolvedPath = resolved;
                 bool isPortable = resolved.IndexOf(Path.Combine("runtime", "mongodb"), StringComparison.OrdinalIgnoreCase) >= 0;
-                string runSuffix = portOpen
-                    ? L10n.T(" · 27017 运行中", " · 27017 running")
-                    : L10n.T(" · 启动服务端时自动拉起", " · auto-starts with server");
+                bool explicitlyDisabled = config != null && !config.EnableMongoAutoStart &&
+                                          !string.IsNullOrWhiteSpace(config.MongoExePath) && File.Exists(config.MongoExePath);
+                string runSuffix;
+                if (portOpen)
+                    runSuffix = L10n.Tf(" · {0} 运行中", " · {0} running", mongoPort);
+                else if (explicitlyDisabled)
+                    runSuffix = L10n.T(" · 自动拉起已关闭", " · auto-start disabled");
+                else
+                    runSuffix = L10n.T(" · 启动服务端时自动拉起", " · auto-starts with server");
+
                 st.Detail = (isPortable ? L10n.T("已就绪 · 便携版 MongoDB", "Ready · Portable MongoDB") : L10n.T("已就绪 · 本机 MongoDB", "Ready · Local MongoDB")) + runSuffix;
             }
             else if (portOpen)
             {
                 st.Ready = true;
-                st.Detail = L10n.T("已就绪 · 外部 MongoDB 正在监听 127.0.0.1:27017", "Ready · External MongoDB listening on 127.0.0.1:27017");
+                st.Detail = L10n.Tf("已就绪 · 外部 MongoDB 正在监听 {0}", "Ready · External MongoDB listening on {0}", mongoEndpoint);
             }
             else
             {
@@ -396,24 +483,6 @@ namespace AstaPSLauncher.Services
                 st.Detail = L10n.T("未初始化 · 点击「一键配置环境」自动生成开箱即用配置", "Not initialized · Click Auto-Configure to generate ready-to-run config");
             }
             return st;
-        }
-
-        private static bool IsTcpPortOpen(string host, int port, int timeoutMs)
-        {
-            try
-            {
-                using (TcpClient tcp = new TcpClient())
-                {
-                    IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) return false;
-                    tcp.EndConnect(ar);
-                    return true;
-                }
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         // ======================== 2. Live API Queries ========================
@@ -922,14 +991,8 @@ namespace AstaPSLauncher.Services
                         config.JavaPath = portableJava;
                     }
 
-                    // Auto-wire portable MongoDB if available
-                    string portableMongo = Path.Combine(appBaseDir, "runtime", "mongodb", "bin", "mongod.exe");
-                    if (File.Exists(portableMongo) && (string.IsNullOrWhiteSpace(config.MongoExePath) || !File.Exists(config.MongoExePath)))
-                    {
-                        config.EnableMongoAutoStart = true;
-                        config.MongoExePath = portableMongo;
-                        config.MongoArgs = string.Format("--dbpath \"{0}\" --bind_ip 127.0.0.1 --port 27017", mongoDataDir);
-                    }
+                    // Auto-wire portable or locally installed MongoDB if available
+                    TryAutoWireMongo(config, appBaseDir);
 
                     // Auto-wire newest JAR in serverDir if missing
                     if (string.IsNullOrWhiteSpace(config.ServerJarPath) || !File.Exists(config.ServerJarPath))
