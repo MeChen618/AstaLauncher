@@ -676,21 +676,99 @@ namespace AstaPSLauncher.Services
             return Version.TryParse(m.Value, out version);
         }
 
-        public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
+        public static Version ParseMongodVersionOutput(string output)
         {
-            const string apiUrl = "https://downloads.mongodb.org/current.json";
+            if (string.IsNullOrWhiteSpace(output))
+                return null;
+
+            Match m = Regex.Match(output, "db\\s+version\\s+v?([0-9]+\\.[0-9]+\\.[0-9]+)", RegexOptions.IgnoreCase);
+            if (!m.Success)
+                return null;
+
+            Version parsed;
+            return Version.TryParse(m.Groups[1].Value, out parsed) ? parsed : null;
+        }
+
+        private static Version ProbeMongodVersion(string mongodExe)
+        {
+            if (string.IsNullOrWhiteSpace(mongodExe) || !File.Exists(mongodExe))
+                return null;
+
             try
             {
-                using (HttpClient client = CreateApiClient(TimeSpan.FromSeconds(15)))
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = mongodExe;
+                psi.Arguments = "--version";
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+
+                using (Process p = Process.Start(psi))
                 {
-                    string json = await client.GetStringAsync(apiUrl).ConfigureAwait(false);
+                    if (p == null) return null;
+                    string std = p.StandardOutput.ReadToEnd();
+                    string err = p.StandardError.ReadToEnd();
+                    p.WaitForExit(2500);
+                    return ParseMongodVersionOutput(string.IsNullOrWhiteSpace(std) ? err : std);
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static bool HasInitializedMongoData(string dataDir)
+        {
+            if (string.IsNullOrWhiteSpace(dataDir) || !Directory.Exists(dataDir))
+                return false;
+
+            try
+            {
+                if (File.Exists(Path.Combine(dataDir, "WiredTiger")) ||
+                    File.Exists(Path.Combine(dataDir, "storage.bson")))
+                {
+                    return true;
+                }
+                string[] wtFiles = Directory.GetFiles(dataDir, "*.wt");
+                return wtFiles != null && wtFiles.Length > 0;
+            }
+            catch { }
+
+            return false;
+        }
+
+        public static bool IsUnsafeInPlaceMongoDowngrade(Version existingVersion, Version targetVersion, string dataDir)
+        {
+            if (existingVersion == null || targetVersion == null)
+                return false;
+            if (existingVersion.Major <= targetVersion.Major)
+                return false;
+            return HasInitializedMongoData(dataDir);
+        }
+
+        public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
+        {
+            return await ResolveLatestMongoDbFromUrlAsync("https://downloads.mongodb.org/current.json", TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        }
+
+        public static async Task<Tuple<string, string>> ResolveLatestMongoDbFromUrlAsync(string apiUrl, TimeSpan timeout, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using (HttpClient client = CreateApiClient(timeout))
+                using (HttpResponseMessage resp = await client.GetAsync(apiUrl, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     return SelectCompatibleMongoRelease(json);
                 }
             }
             catch (OperationCanceledException)
             {
-                throw;
+                ct.ThrowIfCancellationRequested();
             }
             catch { }
 
@@ -866,6 +944,21 @@ namespace AstaPSLauncher.Services
                     L10n.T("[MongoDB] 正在查询官方 Windows x64 7.0 LTS 便携压缩包版本...", "[MongoDB] Querying official Windows x64 7.0 LTS portable zip..."));
 
                 Tuple<string, string> info = await ResolveLatestMongoDbAsync(ct).ConfigureAwait(false);
+
+                string existingMongod = Path.Combine(binDir, "mongod.exe");
+                Version existingVer = ProbeMongodVersion(existingMongod);
+                Version targetVer;
+                TryParseStableMongoVersion(info.Item1, out targetVer);
+                if (IsUnsafeInPlaceMongoDowngrade(existingVer, targetVer, dataDir))
+                {
+                    string blockMsg = L10n.Tf(
+                        "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
+                        "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
+                        existingVer.ToString(), dataDir, info.Item1);
+                    Report(progress, 0, L10n.T("已阻止不兼容的原地降级", "Blocked Unsafe In-Place Downgrade"), dataDir, "[MongoDB] " + blockMsg);
+                    return new DeployOperationResult { Success = false, Message = blockMsg };
+                }
+
                 Report(progress, 5, L10n.Tf("正在下载 MongoDB {0}", "Downloading MongoDB {0}", info.Item1),
                     info.Item2,
                     L10n.Tf("[MongoDB] 开始下载 MongoDB {0}: {1}", "[MongoDB] Downloading MongoDB {0}: {1}", info.Item1, info.Item2));

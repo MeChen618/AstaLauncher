@@ -17,7 +17,7 @@
 - **首次启动双语选择 & 全界面实时切换**：首次打开自动弹出中/英语言选择界面，随时可在 **设置 → 客户端与目录 → 界面语言** 中免重启即时切换。
 - **GitHub AstaPS 拉取与运行环境一键部署中心**：
   - 实时读取 GitHub Releases（默认 `MeChen618/AstaPS`，支持自定义 Fork 仓库与国内下载加速通道 `gh-proxy.com` / `ghfast.top`），一键拉取预编译好的 `.jar` 服务端。
-  - 一键自动下载并免安装配置便携版 **Adoptium Temurin Java 21 (JRE x64)**、**MongoDB 7.0 LTS Community Server**（兼容 Windows 10/11）、**AstaPS-Resource 7.3.0 资源包**（`resources.zip` 直读免解压）以及开箱即用的 `config.json`（自动注册 + 最高权限 `["*"]` + `8088 / 22101` 端口）。
+  - 一键自动下载并免安装配置便携版 **Adoptium Temurin Java 21 (JRE x64)**、**MongoDB 7.0 LTS Community Server**（与 AstaPS `mongo:7.0` 一致，实测兼容 Windows 10/11）、**AstaPS-Resource 7.3.0 资源包**（`resources.zip` 直读免解压）以及开箱即用的 `config.json`（自动注册 + 最高权限 `["*"]` + `8088 / 22101` 端口）。
 - **内置 CN + OS 双版本 7.3.0 补丁 & 官服无损还原**：
   - 国服（`CN 7.3.0`）与国际服（`OS 7.3.0`）两份 `Astrolabe.dll` 补丁均直接内嵌于 `AstaLauncher.exe` 内部。
   - 自动识别 `YuanShen.exe`（国服）与 `GenshinImpact.exe`（国际服），启动游戏前自动计算 SHA-256 备份官服原文件至 `backups\official\` 并注入对应补丁，退出游戏后自动无损还原并校验完整性（支持异常退出后重启自动提示还原）。
