@@ -689,11 +689,12 @@ namespace AstaPSLauncher.Services
             return Version.TryParse(m.Groups[1].Value, out parsed) ? parsed : null;
         }
 
-        private static Version ProbeMongodVersion(string mongodExe)
+        private static async Task<Version> ProbeMongodVersionAsync(string mongodExe, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(mongodExe) || !File.Exists(mongodExe))
                 return null;
 
+            Process p = null;
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo();
@@ -704,18 +705,48 @@ namespace AstaPSLauncher.Services
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
 
-                using (Process p = Process.Start(psi))
+                p = Process.Start(psi);
+                if (p == null) return null;
+
+                Task<string> stdTask = p.StandardOutput.ReadToEndAsync();
+                Task<string> errTask = p.StandardError.ReadToEndAsync();
+                Task readBoth = Task.WhenAll(stdTask, errTask);
+
+                using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    if (p == null) return null;
-                    string std = p.StandardOutput.ReadToEnd();
-                    string err = p.StandardError.ReadToEnd();
-                    p.WaitForExit(2500);
-                    return ParseMongodVersionOutput(string.IsNullOrWhiteSpace(std) ? err : std);
+                    Task delayTask = Task.Delay(2500, linked.Token);
+                    Task completed = await Task.WhenAny(readBoth, delayTask).ConfigureAwait(false);
+                    if (completed != readBoth)
+                    {
+                        try { if (!p.HasExited) p.Kill(); } catch { }
+                        ct.ThrowIfCancellationRequested();
+                        return null;
+                    }
+                    linked.Cancel();
+                }
+
+                string std = stdTask.Result;
+                string err = errTask.Result;
+                return ParseMongodVersionOutput(string.IsNullOrWhiteSpace(std) ? err : std);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+                ct.ThrowIfCancellationRequested();
+                return null;
+            }
+            catch
+            {
+                try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+                return null;
+            }
+            finally
+            {
+                if (p != null)
+                {
+                    try { p.Dispose(); } catch { }
                 }
             }
-            catch { }
-
-            return null;
         }
 
         public static bool HasInitializedMongoData(string dataDir)
@@ -946,17 +977,20 @@ namespace AstaPSLauncher.Services
                 Tuple<string, string> info = await ResolveLatestMongoDbAsync(ct).ConfigureAwait(false);
 
                 string existingMongod = Path.Combine(binDir, "mongod.exe");
-                Version existingVer = ProbeMongodVersion(existingMongod);
-                Version targetVer;
-                TryParseStableMongoVersion(info.Item1, out targetVer);
-                if (IsUnsafeInPlaceMongoDowngrade(existingVer, targetVer, dataDir))
+                if (HasInitializedMongoData(dataDir) && File.Exists(existingMongod))
                 {
-                    string blockMsg = L10n.Tf(
-                        "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
-                        "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
-                        existingVer.ToString(), dataDir, info.Item1);
-                    Report(progress, 0, L10n.T("已阻止不兼容的原地降级", "Blocked Unsafe In-Place Downgrade"), dataDir, "[MongoDB] " + blockMsg);
-                    return new DeployOperationResult { Success = false, Message = blockMsg };
+                    Version existingVer = await ProbeMongodVersionAsync(existingMongod, ct).ConfigureAwait(false);
+                    Version targetVer;
+                    TryParseStableMongoVersion(info.Item1, out targetVer);
+                    if (IsUnsafeInPlaceMongoDowngrade(existingVer, targetVer, dataDir))
+                    {
+                        string blockMsg = L10n.Tf(
+                            "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
+                            "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
+                            existingVer.ToString(), dataDir, info.Item1);
+                        Report(progress, 0, L10n.T("已阻止不兼容的原地降级", "Blocked Unsafe In-Place Downgrade"), dataDir, "[MongoDB] " + blockMsg);
+                        return new DeployOperationResult { Success = false, Message = blockMsg };
+                    }
                 }
 
                 Report(progress, 5, L10n.Tf("正在下载 MongoDB {0}", "Downloading MongoDB {0}", info.Item1),
