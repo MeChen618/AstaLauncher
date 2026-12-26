@@ -17,7 +17,7 @@
 - **首次启动双语选择 & 全界面实时切换**：首次打开自动弹出中/英语言选择界面，随时可在 **设置 → 客户端与目录 → 界面语言** 中免重启即时切换。
 - **GitHub AstaPS 拉取与运行环境一键部署中心**：
   - 实时读取 GitHub Releases（默认 `MeChen618/AstaPS`，支持自定义 Fork 仓库与国内下载加速通道 `gh-proxy.com` / `ghfast.top`），一键拉取预编译好的 `.jar` 服务端。
-  - 一键自动下载并免安装配置便携版 **Adoptium Temurin Java 21 (JRE x64)**、**MongoDB Community Server**、**AstaPS-Resource 7.3.0 资源包**（`resources.zip` 直读免解压）以及开箱即用的 `config.json`（自动注册 + 最高权限 `["*"]` + `8088 / 22101` 端口）。
+  - 一键自动下载并免安装配置便携版 **Adoptium Temurin Java 21 (JRE x64)**、**MongoDB 7.0 LTS Community Server**（兼容 Windows 10/11）、**AstaPS-Resource 7.3.0 资源包**（`resources.zip` 直读免解压）以及开箱即用的 `config.json`（自动注册 + 最高权限 `["*"]` + `8088 / 22101` 端口）。
 - **内置 CN + OS 双版本 7.3.0 补丁 & 官服无损还原**：
   - 国服（`CN 7.3.0`）与国际服（`OS 7.3.0`）两份 `Astrolabe.dll` 补丁均直接内嵌于 `AstaLauncher.exe` 内部。
   - 自动识别 `YuanShen.exe`（国服）与 `GenshinImpact.exe`（国际服），启动游戏前自动计算 SHA-256 备份官服原文件至 `backups\official\` 并注入对应补丁，退出游戏后自动无损还原并校验完整性（支持异常退出后重启自动提示还原）。
@@ -36,7 +36,7 @@
 | --- | --- |
 | 操作系统 | Windows 10 / Windows 11（64 位） |
 | 启动器运行库 | `.NET Framework 4.8`（Windows 10 / 11 系统自带，无需额外安装） |
-| 服务端运行环境 | Java 21 + MongoDB（可直接在启动器内 **部署中心** 一键便携下载配置，无需手动装环境） |
+| 服务端运行环境 | Java 21 + MongoDB 7.0.x LTS（可直接在启动器内 **部署中心** 一键便携下载配置，无需手动装环境） |
 | 游戏客户端 | 原神 **7.3.0** — 国服（`YuanShen.exe`）或国际服（`GenshinImpact.exe`） |
 
 ---
@@ -80,7 +80,7 @@
 3. 在 **运行环境检测与一键配置** 区域：
    - 点击右下角金色按钮 **「一键部署全部缺失环境」**，启动器将按顺序全自动完成：
      1. 下载并解压便携版 **Adoptium Java 21 (JRE x64)** → `runtime\java\`
-     2. 下载并提取便携版 **MongoDB Community** → `runtime\mongodb\`（自动开启随服务端拉起与 `127.0.0.1:27017` 就绪检测）
+     2. 下载并提取便携版 **MongoDB 7.0 LTS Community** → `runtime\mongodb\`（自动开启随服务端拉起与 `127.0.0.1:27017` 就绪检测）
      3. 下载选中的 **AstaPS 编译版 JAR** → `server\AstaPS-<版本号>.jar`
      4. 下载 **AstaPS-Resource 7.3.0 资源包** → `server\resources.zip`（服务端直接读取压缩包，无需解压数万小文件）
      5. 自动生成/校验 **`server\config.json`**（开启自动注册、默认授予最高权限 `["*"]`、端口 `8088 / 22101`）

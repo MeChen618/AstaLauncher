@@ -95,8 +95,8 @@ namespace AstaPSLauncher.Services
 
         private const string FallbackJava21Tag = "jdk-21.0.13.1+2";
         private const string FallbackJava21Url = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip";
-        private const string FallbackMongoVersion = "8.3.18";
-        private const string FallbackMongoUrl = "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.3.18.zip";
+        public const string FallbackMongoVersion = "7.0.50";
+        public const string FallbackMongoUrl = "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-7.0.50.zip";
 
         private static HttpClient CreateApiClient(TimeSpan timeout)
         {
@@ -388,7 +388,7 @@ namespace AstaPSLauncher.Services
             else
             {
                 st.Ready = false;
-                st.Detail = L10n.T("未安装 · 可一键下载便携版 MongoDB Community 并自动配置", "Missing · One-click portable MongoDB Community setup");
+                st.Detail = L10n.T("未安装 · 可一键下载便携版 MongoDB 7.0 LTS 并自动配置", "Missing · One-click portable MongoDB 7.0 LTS setup");
             }
             return st;
         }
@@ -600,6 +600,82 @@ namespace AstaPSLauncher.Services
             return Tuple.Create(FallbackJava21Tag, FallbackJava21Url, 49108427L);
         }
 
+        public static Tuple<string, string> SelectCompatibleMongoRelease(string currentJson)
+        {
+            if (string.IsNullOrWhiteSpace(currentJson))
+                return Tuple.Create(FallbackMongoVersion, FallbackMongoUrl);
+
+            try
+            {
+                JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+                Dictionary<string, object> root = ser.DeserializeObject(currentJson) as Dictionary<string, object>;
+                object[] versions = (root != null && root.ContainsKey("versions")) ? root["versions"] as object[] : null;
+                if (versions != null)
+                {
+                    Version bestVersion = null;
+                    string bestVerStr = null;
+                    string bestUrl = null;
+
+                    foreach (object vObj in versions)
+                    {
+                        Dictionary<string, object> v = vObj as Dictionary<string, object>;
+                        if (v == null || !GetBool(v, "production_release")) continue;
+
+                        string verStr = GetStr(v, "version").Trim();
+                        Version parsedVer;
+                        if (!TryParseStableMongoVersion(verStr, out parsedVer)) continue;
+                        if (parsedVer.Major != 7 || parsedVer.Minor != 0) continue;
+
+                        object[] downloads = v.ContainsKey("downloads") ? v["downloads"] as object[] : null;
+                        if (downloads == null) continue;
+
+                        foreach (object dObj in downloads)
+                        {
+                            Dictionary<string, object> dl = dObj as Dictionary<string, object>;
+                            if (dl == null) continue;
+                            string target = GetStr(dl, "target");
+                            string arch = GetStr(dl, "arch");
+                            string edition = GetStr(dl, "edition");
+                            if (!target.Equals("windows", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!arch.Equals("x86_64", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!edition.Equals("base", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            Dictionary<string, object> archive = dl.ContainsKey("archive") ? dl["archive"] as Dictionary<string, object> : null;
+                            string zipUrl = archive != null ? GetStr(archive, "url").Trim() : string.Empty;
+                            if (string.IsNullOrEmpty(zipUrl) || !zipUrl.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            if (bestVersion == null || parsedVer.CompareTo(bestVersion) > 0)
+                            {
+                                bestVersion = parsedVer;
+                                bestVerStr = verStr;
+                                bestUrl = zipUrl;
+                            }
+                            break;
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(bestUrl))
+                        return Tuple.Create(bestVerStr, bestUrl);
+                }
+            }
+            catch { }
+
+            return Tuple.Create(FallbackMongoVersion, FallbackMongoUrl);
+        }
+
+        private static bool TryParseStableMongoVersion(string versionStr, out Version version)
+        {
+            version = null;
+            if (string.IsNullOrWhiteSpace(versionStr))
+                return false;
+
+            Match m = Regex.Match(versionStr.Trim(), "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$");
+            if (!m.Success)
+                return false;
+
+            return Version.TryParse(m.Value, out version);
+        }
+
         public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
         {
             const string apiUrl = "https://downloads.mongodb.org/current.json";
@@ -609,52 +685,12 @@ namespace AstaPSLauncher.Services
                 {
                     string json = await client.GetStringAsync(apiUrl).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
-
-                    JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
-                    Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
-                    object[] versions = (root != null && root.ContainsKey("versions")) ? root["versions"] as object[] : null;
-                    if (versions != null)
-                    {
-                        string fallbackUrl = null;
-                        string fallbackVer = null;
-
-                        foreach (object vObj in versions)
-                        {
-                            Dictionary<string, object> v = vObj as Dictionary<string, object>;
-                            if (v == null || !GetBool(v, "production_release")) continue;
-                            string verStr = GetStr(v, "version");
-                            object[] downloads = v.ContainsKey("downloads") ? v["downloads"] as object[] : null;
-                            if (downloads == null) continue;
-
-                            foreach (object dObj in downloads)
-                            {
-                                Dictionary<string, object> dl = dObj as Dictionary<string, object>;
-                                if (dl == null) continue;
-                                string target = GetStr(dl, "target");
-                                string arch = GetStr(dl, "arch");
-                                string edition = GetStr(dl, "edition");
-                                if (!target.Equals("windows", StringComparison.OrdinalIgnoreCase)) continue;
-                                if (!arch.Equals("x86_64", StringComparison.OrdinalIgnoreCase)) continue;
-                                if (!edition.Equals("base", StringComparison.OrdinalIgnoreCase)) continue;
-
-                                Dictionary<string, object> archive = dl.ContainsKey("archive") ? dl["archive"] as Dictionary<string, object> : null;
-                                string zipUrl = archive != null ? GetStr(archive, "url") : string.Empty;
-                                if (string.IsNullOrEmpty(zipUrl) || !zipUrl.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-
-                                if (verStr.StartsWith("8."))
-                                    return Tuple.Create(verStr, zipUrl);
-                                if (fallbackUrl == null)
-                                {
-                                    fallbackVer = verStr;
-                                    fallbackUrl = zipUrl;
-                                }
-                            }
-                        }
-
-                        if (!string.IsNullOrEmpty(fallbackUrl))
-                            return Tuple.Create(fallbackVer, fallbackUrl);
-                    }
+                    return SelectCompatibleMongoRelease(json);
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch { }
 
@@ -825,9 +861,9 @@ namespace AstaPSLauncher.Services
                 Directory.CreateDirectory(binDir);
                 Directory.CreateDirectory(dataDir);
 
-                Report(progress, 2, L10n.T("正在解析最新 MongoDB 便携版...", "Resolving latest MongoDB Community..."),
+                Report(progress, 2, L10n.T("正在解析最新 MongoDB 7.0 LTS 便携版...", "Resolving latest MongoDB 7.0 LTS..."),
                     "downloads.mongodb.org",
-                    L10n.T("[MongoDB] 正在查询官方 Windows x64 便携压缩包版本...", "[MongoDB] Querying official Windows x64 portable zip..."));
+                    L10n.T("[MongoDB] 正在查询官方 Windows x64 7.0 LTS 便携压缩包版本...", "[MongoDB] Querying official Windows x64 7.0 LTS portable zip..."));
 
                 Tuple<string, string> info = await ResolveLatestMongoDbAsync(ct).ConfigureAwait(false);
                 Report(progress, 5, L10n.Tf("正在下载 MongoDB {0}", "Downloading MongoDB {0}", info.Item1),

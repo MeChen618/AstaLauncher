@@ -1527,6 +1527,12 @@ namespace AstaPSLauncher.Services
                         "MongoDB 进程因缺少系统运行库退出 (退出码 0xC0000135)：请先安装 Microsoft Visual C++ 2015-2022 Redistributable (x64)。",
                         "MongoDB exited due to a missing DLL (0xC0000135): please install Microsoft Visual C++ 2015-2022 Redistributable (x64).");
                 }
+                else if (exitCode == unchecked((int)0xC0000139))
+                {
+                    reason = L10n.T(
+                        "MongoDB 进程因系统/运行库入口点不兼容退出 (退出码 0xC0000139)：当前 MongoDB 版本可能高于系统支持范围，请在「部署中心」重新安装便携版 MongoDB 7.0 LTS，并确认已安装 Microsoft Visual C++ 2015-2022 Redistributable (x64)。",
+                        "MongoDB exited due to an incompatible OS/runtime entry point (0xC0000139): your MongoDB version may be too new for this Windows version. Please reinstall portable MongoDB 7.0 LTS in Deploy Center and ensure Microsoft Visual C++ 2015-2022 Redistributable (x64) is installed.");
+                }
                 else if (exitCode == 48)
                 {
                     reason = L10n.Tf(

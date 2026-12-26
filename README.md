@@ -17,7 +17,7 @@ A native Windows GPU-accelerated, single-window desktop launcher for **[AstaPS](
 - **Bilingual UI (English / Simplified Chinese)**: Automatic first-run language chooser modal plus live hot-switching anytime in **Settings → Client & Language** (no restart required).
 - **One-Click GitHub AstaPS & Runtime Deploy Center**:
   - Live-fetches pre-compiled `grasscutter.jar` releases from GitHub (default `MeChen618/AstaPS`, supports custom forks and optional GitHub download accelerators).
-  - Automatically downloads and configures portable **Adoptium Temurin Java 21 (JRE x64)**, **MongoDB Community Server**, **AstaPS-Resource 7.3.0** (`resources.zip`, read directly without extraction), and a ready-to-run `config.json` (auto-registration, full permissions, ports `8088 / 22101`).
+  - Automatically downloads and configures portable **Adoptium Temurin Java 21 (JRE x64)**, **MongoDB 7.0 LTS Community Server** (Windows 10/11 compatible), **AstaPS-Resource 7.3.0** (`resources.zip`, read directly without extraction), and a ready-to-run `config.json` (auto-registration, full permissions, ports `8088 / 22101`).
 - **Dual Built-in CN + OS 7.3.0 Client Patches & Lossless Official Protection**:
   - Embeds both China (`CN 7.3.0`) and Global (`OS 7.3.0`) `Astrolabe.dll` patches directly inside `AstaLauncher.exe`.
   - Automatically detects `YuanShen.exe` (CN) vs `GenshinImpact.exe` (OS), computes SHA-256 checksums, safely backs up original official files into `backups\official\`, applies the matching patch before launch, and restores the original official files losslessly when the game exits (including crash/unexpected-exit recovery on next launch).
@@ -36,7 +36,7 @@ A native Windows GPU-accelerated, single-window desktop launcher for **[AstaPS](
 | --- | --- |
 | OS | Windows 10 / Windows 11 (64-bit) |
 | Runtime | `.NET Framework 4.8` (pre-installed on Windows 10/11) |
-| Server Runtime | Java 21 + MongoDB (auto-installed portably by the built-in **Deploy Center**, no manual installation required) |
+| Server Runtime | Java 21 + MongoDB 7.0.x LTS (auto-installed portably by the built-in **Deploy Center**, no manual installation required) |
 | Game Client | Genshin Impact **7.3.0** — CN (`YuanShen.exe`) or Global OS (`GenshinImpact.exe`) |
 
 ---
@@ -80,7 +80,7 @@ If you do not already have AstaPS, Java 21, or MongoDB set up:
 3. Check the **Runtime Environment Status** panel:
    - Click **Deploy All Missing** (bottom-right gold button) to automatically install missing components in order:
      1. Portable **Adoptium Temurin Java 21 (JRE x64)** → `runtime\java\`
-     2. Portable **MongoDB Community Server** → `runtime\mongodb\` (auto-configured to start with the server on `127.0.0.1:27017`)
+     2. Portable **MongoDB 7.0 LTS Community Server** → `runtime\mongodb\` (auto-configured to start with the server on `127.0.0.1:27017`)
      3. Selected **AstaPS compiled JAR** → `server\AstaPS-<tag>.jar`
      4. Optional **AstaPS-Resource 7.3.0** → `server\resources.zip` (read directly by AstaPS without extracting)
      5. Ready-to-run **`server\config.json`** (auto-registration enabled, default permissions `["*"]`, ports `8088 / 22101`)
