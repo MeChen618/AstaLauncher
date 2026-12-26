@@ -771,11 +771,11 @@ namespace AstaPSLauncher.Services
 
         public static bool IsUnsafeInPlaceMongoDowngrade(Version existingVersion, Version targetVersion, string dataDir)
         {
+            if (!HasInitializedMongoData(dataDir))
+                return false;
             if (existingVersion == null || targetVersion == null)
-                return false;
-            if (existingVersion.Major <= targetVersion.Major)
-                return false;
-            return HasInitializedMongoData(dataDir);
+                return true;
+            return existingVersion.Major > targetVersion.Major;
         }
 
         public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
@@ -984,10 +984,15 @@ namespace AstaPSLauncher.Services
                     TryParseStableMongoVersion(info.Item1, out targetVer);
                     if (IsUnsafeInPlaceMongoDowngrade(existingVer, targetVer, dataDir))
                     {
-                        string blockMsg = L10n.Tf(
-                            "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
-                            "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
-                            existingVer.ToString(), dataDir, info.Item1);
+                        string blockMsg = existingVer != null
+                            ? L10n.Tf(
+                                "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
+                                "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
+                                existingVer.ToString(), dataDir, info.Item1)
+                            : L10n.Tf(
+                                "检测到数据目录 ({0}) 已有初始化的 MongoDB 数据库文件，但无法在超时内确认现有 mongod.exe 版本。为避免不兼容降级导致数据库无法启动，已保留原安装与配置；请确认现有版本，或先备份并移出该数据目录后重试。",
+                                "Detected initialized MongoDB database files in ({0}), but could not verify the existing mongod.exe version before timeout. To avoid an incompatible downgrade, your existing installation was kept untouched; confirm your current version or back up and move that data directory first before installing MongoDB {1}.",
+                                dataDir, info.Item1);
                         Report(progress, 0, L10n.T("已阻止不兼容的原地降级", "Blocked Unsafe In-Place Downgrade"), dataDir, "[MongoDB] " + blockMsg);
                         return new DeployOperationResult { Success = false, Message = blockMsg };
                     }
