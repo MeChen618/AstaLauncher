@@ -95,8 +95,8 @@ namespace AstaPSLauncher.Services
 
         private const string FallbackJava21Tag = "jdk-21.0.13.1+2";
         private const string FallbackJava21Url = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip";
-        private const string FallbackMongoVersion = "8.3.18";
-        private const string FallbackMongoUrl = "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.3.18.zip";
+        public const string FallbackMongoVersion = "7.0.50";
+        public const string FallbackMongoUrl = "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-7.0.50.zip";
 
         private static HttpClient CreateApiClient(TimeSpan timeout)
         {
@@ -388,7 +388,7 @@ namespace AstaPSLauncher.Services
             else
             {
                 st.Ready = false;
-                st.Detail = L10n.T("未安装 · 可一键下载便携版 MongoDB Community 并自动配置", "Missing · One-click portable MongoDB Community setup");
+                st.Detail = L10n.T("未安装 · 可一键下载便携版 MongoDB 7.0 LTS 并自动配置", "Missing · One-click portable MongoDB 7.0 LTS setup");
             }
             return st;
         }
@@ -600,61 +600,206 @@ namespace AstaPSLauncher.Services
             return Tuple.Create(FallbackJava21Tag, FallbackJava21Url, 49108427L);
         }
 
-        public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
+        public static Tuple<string, string> SelectCompatibleMongoRelease(string currentJson)
         {
-            const string apiUrl = "https://downloads.mongodb.org/current.json";
+            if (string.IsNullOrWhiteSpace(currentJson))
+                return Tuple.Create(FallbackMongoVersion, FallbackMongoUrl);
+
             try
             {
-                using (HttpClient client = CreateApiClient(TimeSpan.FromSeconds(15)))
+                JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+                Dictionary<string, object> root = ser.DeserializeObject(currentJson) as Dictionary<string, object>;
+                object[] versions = (root != null && root.ContainsKey("versions")) ? root["versions"] as object[] : null;
+                if (versions != null)
                 {
-                    string json = await client.GetStringAsync(apiUrl).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
+                    Version bestVersion = null;
+                    string bestVerStr = null;
+                    string bestUrl = null;
 
-                    JavaScriptSerializer ser = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
-                    Dictionary<string, object> root = ser.DeserializeObject(json) as Dictionary<string, object>;
-                    object[] versions = (root != null && root.ContainsKey("versions")) ? root["versions"] as object[] : null;
-                    if (versions != null)
+                    foreach (object vObj in versions)
                     {
-                        string fallbackUrl = null;
-                        string fallbackVer = null;
+                        Dictionary<string, object> v = vObj as Dictionary<string, object>;
+                        if (v == null || !GetBool(v, "production_release")) continue;
 
-                        foreach (object vObj in versions)
+                        string verStr = GetStr(v, "version").Trim();
+                        Version parsedVer;
+                        if (!TryParseStableMongoVersion(verStr, out parsedVer)) continue;
+                        if (parsedVer.Major != 7 || parsedVer.Minor != 0) continue;
+
+                        object[] downloads = v.ContainsKey("downloads") ? v["downloads"] as object[] : null;
+                        if (downloads == null) continue;
+
+                        foreach (object dObj in downloads)
                         {
-                            Dictionary<string, object> v = vObj as Dictionary<string, object>;
-                            if (v == null || !GetBool(v, "production_release")) continue;
-                            string verStr = GetStr(v, "version");
-                            object[] downloads = v.ContainsKey("downloads") ? v["downloads"] as object[] : null;
-                            if (downloads == null) continue;
+                            Dictionary<string, object> dl = dObj as Dictionary<string, object>;
+                            if (dl == null) continue;
+                            string target = GetStr(dl, "target");
+                            string arch = GetStr(dl, "arch");
+                            string edition = GetStr(dl, "edition");
+                            if (!target.Equals("windows", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!arch.Equals("x86_64", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!edition.Equals("base", StringComparison.OrdinalIgnoreCase)) continue;
 
-                            foreach (object dObj in downloads)
+                            Dictionary<string, object> archive = dl.ContainsKey("archive") ? dl["archive"] as Dictionary<string, object> : null;
+                            string zipUrl = archive != null ? GetStr(archive, "url").Trim() : string.Empty;
+                            if (string.IsNullOrEmpty(zipUrl) || !zipUrl.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            if (bestVersion == null || parsedVer.CompareTo(bestVersion) > 0)
                             {
-                                Dictionary<string, object> dl = dObj as Dictionary<string, object>;
-                                if (dl == null) continue;
-                                string target = GetStr(dl, "target");
-                                string arch = GetStr(dl, "arch");
-                                string edition = GetStr(dl, "edition");
-                                if (!target.Equals("windows", StringComparison.OrdinalIgnoreCase)) continue;
-                                if (!arch.Equals("x86_64", StringComparison.OrdinalIgnoreCase)) continue;
-                                if (!edition.Equals("base", StringComparison.OrdinalIgnoreCase)) continue;
-
-                                Dictionary<string, object> archive = dl.ContainsKey("archive") ? dl["archive"] as Dictionary<string, object> : null;
-                                string zipUrl = archive != null ? GetStr(archive, "url") : string.Empty;
-                                if (string.IsNullOrEmpty(zipUrl) || !zipUrl.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-
-                                if (verStr.StartsWith("8."))
-                                    return Tuple.Create(verStr, zipUrl);
-                                if (fallbackUrl == null)
-                                {
-                                    fallbackVer = verStr;
-                                    fallbackUrl = zipUrl;
-                                }
+                                bestVersion = parsedVer;
+                                bestVerStr = verStr;
+                                bestUrl = zipUrl;
                             }
+                            break;
                         }
-
-                        if (!string.IsNullOrEmpty(fallbackUrl))
-                            return Tuple.Create(fallbackVer, fallbackUrl);
                     }
+
+                    if (!string.IsNullOrEmpty(bestUrl))
+                        return Tuple.Create(bestVerStr, bestUrl);
                 }
+            }
+            catch { }
+
+            return Tuple.Create(FallbackMongoVersion, FallbackMongoUrl);
+        }
+
+        private static bool TryParseStableMongoVersion(string versionStr, out Version version)
+        {
+            version = null;
+            if (string.IsNullOrWhiteSpace(versionStr))
+                return false;
+
+            Match m = Regex.Match(versionStr.Trim(), "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$");
+            if (!m.Success)
+                return false;
+
+            return Version.TryParse(m.Value, out version);
+        }
+
+        public static Version ParseMongodVersionOutput(string output)
+        {
+            if (string.IsNullOrWhiteSpace(output))
+                return null;
+
+            Match m = Regex.Match(output, "db\\s+version\\s+v?([0-9]+\\.[0-9]+\\.[0-9]+)", RegexOptions.IgnoreCase);
+            if (!m.Success)
+                return null;
+
+            Version parsed;
+            return Version.TryParse(m.Groups[1].Value, out parsed) ? parsed : null;
+        }
+
+        private static async Task<Version> ProbeMongodVersionAsync(string mongodExe, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(mongodExe) || !File.Exists(mongodExe))
+                return null;
+
+            Process p = null;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = mongodExe;
+                psi.Arguments = "--version";
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+
+                p = Process.Start(psi);
+                if (p == null) return null;
+
+                Task<string> stdTask = p.StandardOutput.ReadToEndAsync();
+                Task<string> errTask = p.StandardError.ReadToEndAsync();
+                Task readBoth = Task.WhenAll(stdTask, errTask);
+
+                using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    Task delayTask = Task.Delay(2500, linked.Token);
+                    Task completed = await Task.WhenAny(readBoth, delayTask).ConfigureAwait(false);
+                    if (completed != readBoth)
+                    {
+                        try { if (!p.HasExited) p.Kill(); } catch { }
+                        ct.ThrowIfCancellationRequested();
+                        return null;
+                    }
+                    linked.Cancel();
+                }
+
+                string std = stdTask.Result;
+                string err = errTask.Result;
+                return ParseMongodVersionOutput(string.IsNullOrWhiteSpace(std) ? err : std);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+                ct.ThrowIfCancellationRequested();
+                return null;
+            }
+            catch
+            {
+                try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+                return null;
+            }
+            finally
+            {
+                if (p != null)
+                {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+        }
+
+        public static bool HasInitializedMongoData(string dataDir)
+        {
+            if (string.IsNullOrWhiteSpace(dataDir) || !Directory.Exists(dataDir))
+                return false;
+
+            try
+            {
+                if (File.Exists(Path.Combine(dataDir, "WiredTiger")) ||
+                    File.Exists(Path.Combine(dataDir, "storage.bson")))
+                {
+                    return true;
+                }
+                string[] wtFiles = Directory.GetFiles(dataDir, "*.wt");
+                return wtFiles != null && wtFiles.Length > 0;
+            }
+            catch { }
+
+            return false;
+        }
+
+        public static bool IsUnsafeInPlaceMongoDowngrade(Version existingVersion, Version targetVersion, string dataDir)
+        {
+            if (!HasInitializedMongoData(dataDir))
+                return false;
+            if (existingVersion == null || targetVersion == null)
+                return true;
+            return existingVersion.Major > targetVersion.Major;
+        }
+
+        public static async Task<Tuple<string, string>> ResolveLatestMongoDbAsync(CancellationToken ct)
+        {
+            return await ResolveLatestMongoDbFromUrlAsync("https://downloads.mongodb.org/current.json", TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        }
+
+        public static async Task<Tuple<string, string>> ResolveLatestMongoDbFromUrlAsync(string apiUrl, TimeSpan timeout, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using (HttpClient client = CreateApiClient(timeout))
+                using (HttpResponseMessage resp = await client.GetAsync(apiUrl, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    string json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    return SelectCompatibleMongoRelease(json);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                ct.ThrowIfCancellationRequested();
             }
             catch { }
 
@@ -825,11 +970,34 @@ namespace AstaPSLauncher.Services
                 Directory.CreateDirectory(binDir);
                 Directory.CreateDirectory(dataDir);
 
-                Report(progress, 2, L10n.T("正在解析最新 MongoDB 便携版...", "Resolving latest MongoDB Community..."),
+                Report(progress, 2, L10n.T("正在解析最新 MongoDB 7.0 LTS 便携版...", "Resolving latest MongoDB 7.0 LTS..."),
                     "downloads.mongodb.org",
-                    L10n.T("[MongoDB] 正在查询官方 Windows x64 便携压缩包版本...", "[MongoDB] Querying official Windows x64 portable zip..."));
+                    L10n.T("[MongoDB] 正在查询官方 Windows x64 7.0 LTS 便携压缩包版本...", "[MongoDB] Querying official Windows x64 7.0 LTS portable zip..."));
 
                 Tuple<string, string> info = await ResolveLatestMongoDbAsync(ct).ConfigureAwait(false);
+
+                string existingMongod = Path.Combine(binDir, "mongod.exe");
+                if (HasInitializedMongoData(dataDir) && File.Exists(existingMongod))
+                {
+                    Version existingVer = await ProbeMongodVersionAsync(existingMongod, ct).ConfigureAwait(false);
+                    Version targetVer;
+                    TryParseStableMongoVersion(info.Item1, out targetVer);
+                    if (IsUnsafeInPlaceMongoDowngrade(existingVer, targetVer, dataDir))
+                    {
+                        string blockMsg = existingVer != null
+                            ? L10n.Tf(
+                                "检测到现有便携版 MongoDB {0} 且数据目录 ({1}) 已有数据库文件，MongoDB {2} 无法直接降级打开高版本数据。已保留原版本与配置；如需改用 {2}，请先备份并移出或清空该数据目录后重试。",
+                                "Detected existing portable MongoDB {0} with initialized database files in ({1}). MongoDB {2} cannot open newer-major data directories in place. Your existing installation was kept untouched; back up and move or clear that data directory first if you want a clean {2} install.",
+                                existingVer.ToString(), dataDir, info.Item1)
+                            : L10n.Tf(
+                                "检测到数据目录 ({0}) 已有初始化的 MongoDB 数据库文件，但无法在超时内确认现有 mongod.exe 版本。为避免不兼容降级导致数据库无法启动，已保留原安装与配置；请确认现有版本，或先备份并移出该数据目录后重试。",
+                                "Detected initialized MongoDB database files in ({0}), but could not verify the existing mongod.exe version before timeout. To avoid an incompatible downgrade, your existing installation was kept untouched; confirm your current version or back up and move that data directory first before installing MongoDB {1}.",
+                                dataDir, info.Item1);
+                        Report(progress, 0, L10n.T("已阻止不兼容的原地降级", "Blocked Unsafe In-Place Downgrade"), dataDir, "[MongoDB] " + blockMsg);
+                        return new DeployOperationResult { Success = false, Message = blockMsg };
+                    }
+                }
+
                 Report(progress, 5, L10n.Tf("正在下载 MongoDB {0}", "Downloading MongoDB {0}", info.Item1),
                     info.Item2,
                     L10n.Tf("[MongoDB] 开始下载 MongoDB {0}: {1}", "[MongoDB] Downloading MongoDB {0}: {1}", info.Item1, info.Item2));
